@@ -18,13 +18,14 @@ public class ChatController(GamexidDbContext db, IGamexidAiService ai) : Control
         return Ok(new { configured = ai.IsConfigured, provider = "Gemini" });
     }
 
-    [HttpPost("ask"), EnableRateLimiting("chat"), RequestSizeLimit(16000)]
+    [HttpPost("ask"), EnableRateLimiting("chat"), RequestSizeLimit(65536)]
     public async Task<IActionResult> Ask(AiQuestion question, CancellationToken ct)
     {
         var actor = await Actor(ct);
         if (actor == null) return Unauthorized();
         if (string.IsNullOrWhiteSpace(question.Mensaje) || question.Mensaje.Length > 1500 ||
             question.ContextoPantalla is not ("Productos" or "Pedidos" or "Armado") || question.SucursalId <= 0 ||
+            !AiChatMessage.IsValid(question.Historial) ||
             question.Armado is { Length: > 8 } ||
             question.Armado != null && !Gamexid.Api.PcBuilder.PcCompatibility.Valid(question.Armado.Select(p =>
                 p == null ? null! : new Gamexid.Api.PcBuilder.PcSelection(p.Slot, p.ProductId, p.Quantity, UseIncludedCooler: p.UseIncludedCooler, CoolerConfirmed: p.CoolerConfirmed)).ToArray()) ||
