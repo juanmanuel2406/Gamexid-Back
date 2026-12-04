@@ -2,7 +2,7 @@ using System.Globalization;
 using System.Text.Json;
 
 public sealed record GamingCityProduct(string Id, string Name, string Code, string SupplierCode,
-    string Sku, decimal? Price, decimal? Stock, string Description = "", string? WebUrl = null);
+    string Sku, decimal? Price, decimal? Stock, string Description = "", string? WebUrl = null, decimal? VatRate = null);
 public sealed record GamingCityBranch(int Id, string Name, int DepotId);
 public sealed record GamingCityCatalog(GamingCityProduct[] Products, int Total, bool Truncated, int Page = 1, int PageSize = 100, decimal TotalStock = 0);
 
@@ -111,6 +111,28 @@ public sealed class GamingCityApi(HttpClient http, IConfiguration config)
         return Product(match, branch.Id);
     }
 
+    public async Task<GamingCityProduct[]> FindCodes(string[] codes, int branchId, CancellationToken ct)
+    {
+        var (branch, key) = ResolveBranch(branchId);
+        var wanted = codes.Where(c => c.Length >= 3).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var searches = wanted.Where(code => !wanted.Any(other => other.Length < code.Length && code.StartsWith(other, StringComparison.OrdinalIgnoreCase))).ToArray();
+        if (searches.Length > 100) throw new InvalidDataException("El cotejo admite hasta 100 códigos por PDF.");
+        using var deadline = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        deadline.CancelAfter(TimeSpan.FromSeconds(45));
+        var found = new Dictionary<string, GamingCityProduct>();
+        foreach (var code in searches) {
+            using var json = await Request($"saas.php?action=productos&cantidad=completo&appname=gcportal&iddeposito={branch.DepotId}&sinstock=1&busqueda=" + Uri.EscapeDataString(code), key, deadline.Token);
+            var rows = ParseResults(json);
+            if (rows.ValueKind != JsonValueKind.Array) throw new InvalidDataException("Catálogo inválido.");
+            foreach (var row in rows.EnumerateArray().Where(r => Visible(r, branch.Id, false, true))) {
+                if (!new[] { "codigo", "sku", "codigoproveedor" }.Any(k => wanted.Contains(Text(row, k)))) continue;
+                var product = Product(row, branch.Id);
+                found[product.Id] = product;
+            }
+        }
+        return found.Values.ToArray();
+    }
+
     private async Task<JsonDocument> Request(string path, string key, CancellationToken ct)
     {
         using var deadline = CancellationTokenSource.CreateLinkedTokenSource(ct);
@@ -181,7 +203,7 @@ public sealed class GamingCityApi(HttpClient http, IConfiguration config)
             !web.AbsolutePath.EndsWith("--det--" + id, StringComparison.Ordinal)) webUrl = "";
         return new(id, name, Field("codigo", 100), Field("codigoproveedor", 1000), Field("sku", 100), Number("preciofinal"),
             row.TryGetProperty("stockactual", out _) ? AvailableStock(row, branchId) : null, description,
-            string.IsNullOrEmpty(webUrl) ? null : webUrl);
+            string.IsNullOrEmpty(webUrl) ? null : webUrl, Number("iva") is >= 0 and <= 100 ? Number("iva") : null);
     }
 
     private static async Task<IResult> Respond<T>(Func<Task<T>> action)

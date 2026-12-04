@@ -51,6 +51,9 @@ public class GeminiGamexidAiService(HttpClient http, IConfiguration config, Game
         Volvé a consultar las herramientas para afirmar datos actuales. No envíes el historial a la búsqueda web.
         gabo/gabiente/case significa gabinete; mother, placa madre; fuente/PSU; disco/SSD/HDD; GPU, placa de video.
         No confundas RAM con almacenamiento, soporte de ventiladores con ventiladores incluidos, ni variantes de un modelo.
+        Ante preguntas de características, identificá el modelo exacto, abrí VerFichaProducto y separá lo confirmado de lo desconocido.
+        Si faltan datos, investigá el fabricante; si la búsqueda web no está disponible, explicá el límite sin inventar especificaciones.
+        No interpretes un HDMI de la motherboard como prueba de gráficos integrados del procesador.
         Conservá marca, generación, socket, capacidad y conectores. Buscá términos cortos, no la oración completa.
         Si una búsqueda no coincide, probá una variante sin sustituir el modelo pedido en silencio.
         AclararConsulta es solo para saludos o ambigüedad real; no rechaces preguntas porque el producto no está en el catálogo.
@@ -139,7 +142,9 @@ public class GeminiGamexidAiService(HttpClient http, IConfiguration config, Game
                             result = new { sucursal = scope.BranchName, componentes = build.Lines.Select(l => new { l.Slot, l.Quantity, l.Product.Id, l.Product.Name, l.Product.Description, l.Product.Stock }),
                                 controles = build.Checks, aviso = "Solo se verificaron estos controles. No hay confirmación global de compatibilidad ni precios consultados." };
                         }
-                    } catch (Exception ex) when (ex is HttpRequestException or IOException or InvalidDataException or ArgumentException or KeyNotFoundException or InvalidOperationException) {
+                    } catch (ArgumentException ex) {
+                        result = new { error = ex.Message, aviso = "El armado tiene controles pendientes o incompatibilidades. Explicá el motivo sin modificarlo." };
+                    } catch (Exception ex) when (ex is HttpRequestException or IOException or InvalidDataException or KeyNotFoundException or InvalidOperationException) {
                         result = new { error = "No se pudieron verificar todos los componentes. No afirmes compatibilidad." };
                     }
                 } else if (name is "InvestigarProductoWeb" or "InvestigarWeb") {
@@ -202,7 +207,7 @@ public class GeminiGamexidAiService(HttpClient http, IConfiguration config, Game
                     products[id] = product;
                     sources.Add("Catálogo Gaming City · " + scope.BranchName);
                 }
-                return new { sucursal = scope.BranchName, product.Id, product.Name, product.Description, product.Stock, aviso = "Solo estos datos están confirmados. La imagen se obtiene de su ficha pública." };
+                return new { sucursal = scope.BranchName, product.Id, product.Name, product.Description, product.Stock, Graficos = PcCompatibility.Category(product.Name) == "cpu" ? PcHardware.Graphics(product) : null, aviso = "Solo estos datos están confirmados. La imagen se obtiene de su ficha pública." };
             }
             if (name == "ConsultarPedidos")
             {

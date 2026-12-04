@@ -37,9 +37,21 @@ public class InventoryController(GamexidDbContext db) : ControllerBase
     }
 
     [HttpGet("movements")]
-    public async Task<IActionResult> Movements(CancellationToken ct)
+    public async Task<IActionResult> Movements(CancellationToken ct, int? branchId = null)
     {
-        var list = await db.InventoryMovements.AsNoTracking().Include(x => x.Items).OrderByDescending(x => x.Id).ToListAsync(ct);
+        if (!int.TryParse(User.FindFirstValue(ClaimTypes.NameIdentifier), out var userId)) return Unauthorized();
+        var actor = await db.Users.AsNoTracking().SingleOrDefaultAsync(u => u.Id == userId && u.IsActive, ct);
+        if (actor == null) return Unauthorized();
+        if (actor.Role != UserRole.Administrator) {
+            if (branchId.HasValue && branchId != actor.BranchId) return Forbid();
+            branchId = actor.BranchId;
+            if (branchId == null) return Forbid();
+        }
+        if (branchId.HasValue && !await db.Branches.AnyAsync(b => b.Id == branchId && b.IsActive, ct))
+            return BadRequest(new { mensaje = "Seleccioná una sucursal activa." });
+        var query = db.InventoryMovements.AsNoTracking().Include(x => x.Items).AsQueryable();
+        if (branchId.HasValue) query = query.Where(x => x.SourceBranchId == branchId || x.DestinationBranchId == branchId);
+        var list = await query.OrderByDescending(x => x.Id).ToListAsync(ct);
         return Ok(list.Select(View));
     }
 

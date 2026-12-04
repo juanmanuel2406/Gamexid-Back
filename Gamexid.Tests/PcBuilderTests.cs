@@ -17,6 +17,59 @@ namespace Gamexid.Tests;
 public class PcBuilderTests
 {
     [Fact]
+    public async Task PdfCatalogChecksOnlyRequestedCodesAndKeepsPdfOnOversizedProviderResponse()
+    {
+        using var h = new Fixture();
+        await h.Catalog.FindCodes(["1234567890123", "12345678901231"], 3, default);
+        Assert.Single(h.Handler.Queries);
+        Assert.Contains("busqueda=1234567890123", h.Handler.Queries[0]);
+        Assert.Contains("sinstock=1", h.Handler.Queries[0]);
+        h.Handler.Oversized = true;
+        var bytes = RevisionTests.Pdf(); using var stream = new MemoryStream(bytes);
+        var controller = new DocumentsController(new PdfInvoiceExtractor(), h.Db, h.Catalog) { ControllerContext = h.Controller().ControllerContext };
+        var result = Assert.IsType<OkObjectResult>(await controller.Extract(new FormFile(stream, 0, bytes.Length, "file", "pedido.pdf"), default, 13));
+        var pdf = Assert.IsType<InvoiceExtraction>(result.Value);
+        Assert.Equal(2, pdf.Lines.Length);
+        Assert.Contains(pdf.Warnings, w => w.Contains("No se pudo cotejar"));
+    }
+
+    [Fact]
+    public async Task MovementsAndPdfCannotReadAnotherOperatorsBranch()
+    {
+        using var h = new Fixture();
+        var controller = new InventoryController(h.Db) { ControllerContext = h.Controller().ControllerContext };
+        Assert.IsType<ForbidResult>(await controller.Movements(default, 2));
+        var pdf = RevisionTests.Pdf();
+        using var stream = new MemoryStream(pdf);
+        var file = new FormFile(stream, 0, pdf.Length, "file", "pedido.pdf");
+        var documents = new DocumentsController(new PdfInvoiceExtractor(), h.Db, h.Catalog) { ControllerContext = h.Controller().ControllerContext };
+        Assert.IsType<ForbidResult>(await documents.Extract(file, default, 2));
+        Assert.Equal(0, h.Handler.Calls);
+        Assert.False(h.Db.ChangeTracker.HasChanges());
+    }
+
+    [Fact]
+    public async Task GrossPricesSplitVatWithoutAddingItAgainAndDiscountIsAppliedOnce()
+    {
+        using var h = new Fixture();
+        var offer = Assert.Single((await h.Service.Prices(7, "7", 3, default)).Offers);
+        var q = await h.Service.Quote(7, [new("ram", "7", 2, offer.Id, DiscountPercent: 10, ConfirmedVatRate: 0)], 3, default);
+        var total = Assert.Single(q.Totals);
+        Assert.Equal(180m, total.Amount);
+        Assert.Equal(148.76m, total.NetSubtotal);
+        Assert.Equal(31.24m, Assert.Single(total.Taxes!).Amount);
+        Assert.Equal(21m, Assert.Single(q.Lines).VatRate);
+    }
+
+    [Fact]
+    public async Task KnownCpuWithoutGraphicsCannotProduceQuoteWithoutGpu()
+    {
+        using var h = new Fixture(); h.Handler.CpuName = "PROCESADOR INTEL CORE I5-12400F";
+        var error = await Assert.ThrowsAsync<ArgumentException>(() => h.Service.Quote(7, [new("cpu", "1")], 3, default));
+        Assert.Contains("placa de video", error.Message);
+    }
+
+    [Fact]
     public async Task ProductCacheAndPricesStayInTheirBranch()
     {
         using var h = new Fixture();
@@ -284,13 +337,21 @@ public class PcBuilderTests
         public string? CpuName;
         public bool LegacyRam;
         public bool IncompleteDetail;
+        public bool Oversized;
+        public List<string> Queries = [];
         public List<int> Branches = [];
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
         {
             Calls++;
+            Queries.Add(request.RequestUri!.Query);
+            if (Oversized) {
+                var response = new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent("{}") };
+                response.Content.Headers.ContentLength = 9_000_000;
+                return Task.FromResult(response);
+            }
             var branch = request.RequestUri!.Query.Contains("test6") ? 6 : 3;
             Branches.Add(branch);
-            object Row(string id, string name, int stock) => new { idproducto = id, nombre = name, codigo = "P" + id, stockactual = stock, preciofinal = 100, obstienda = "" };
+            object Row(string id, string name, int stock) => new { idproducto = id, nombre = name, codigo = "P" + id, stockactual = stock, preciofinal = 100, iva = 21, obstienda = "" };
             var rows = new[] {
                 Row("1", CpuName ?? "PROCESADOR AM4", branch == 6 ? 8 : 2),
                 Row("2", LegacyRam ? "MOTHER AM4" : UnknownSocket ? "MOTHER SIN SOCKET DDR4" : "MOTHER AM4 DDR4", 2),

@@ -6,6 +6,7 @@ public static class PcCompatibility
 {
     public static readonly string[] Slots = ["cpu", "mother", "ram", "gpu", "storage", "psu", "case", "cooler"];
     public static bool Valid(PcSelection[]? items) => items is { Length: <= 8 } && items.All(i => i != null &&
+        i.DiscountPercent is >= 0 and <= 100 && i.ConfirmedVatRate is null or 0 or 10.5m or 21m or 27m &&
         Slots.Contains(i.Slot) && (!i.UseIncludedCooler || i.Slot == "cpu") && (!i.CoolerConfirmed || i.UseIncludedCooler) && i.ProductId != null && Regex.IsMatch(i.ProductId, @"^[0-9]{1,20}$") &&
         i.Quantity >= 1 && i.Quantity <= (i.Slot is "ram" or "storage" ? 4 : 1) &&
         (i.OfferId == null || Guid.TryParse(i.OfferId, out _)) && i.ConfirmedCurrency is null or "ARS" or "USD") &&
@@ -44,14 +45,6 @@ public static class PcCompatibility
             var matches = Regex.Matches(text, pattern).Select(m => m.Value.Replace(" ", "")).Distinct().ToArray();
             return matches.Length == 1 ? matches[0] : null;
         }
-        void Compare(string a, string b, string pattern, string title) {
-            if (Text(a) == "" || Text(b) == "") return;
-            var first = Spec(Text(a), pattern); var second = Spec(Text(b), pattern);
-            checks.Add(first == null || second == null
-                ? new("pending", title, "La ficha no informa un valor único. Revisar especificaciones del fabricante.")
-                : first != second ? new("incompatible", title, $"No coinciden: {first} y {second}.")
-                : new("checked", title, $"Coincide {first} en las fichas. Este control no confirma el resto del armado."));
-        }
         foreach (var line in lines) {
             var category = Category(line.Product.Name);
             if (category != null && category != line.Slot)
@@ -64,14 +57,16 @@ public static class PcCompatibility
             if (Text(slot) == "") checks.Add(new("pending", "Componente pendiente", slot switch {
                 "cpu" => "Procesador", "mother" => "Motherboard", "ram" => "Memoria RAM", "storage" => "Almacenamiento",
                 "psu" => "Fuente", _ => "Gabinete" }));
-        Compare("cpu", "mother", @"\b(?:AM[45]|LGA\s?(?:1151|1200|1700|1851))\b", "Socket del procesador y motherboard");
+        var cpu = lines.FirstOrDefault(l => l.Slot == "cpu")?.Product;
+        var mother = lines.FirstOrDefault(l => l.Slot == "mother")?.Product;
+        if (cpu != null && mother != null) checks.AddRange(PcHardware.Board(cpu, mother));
         string? Memory(string slot) {
             var product = lines.FirstOrDefault(l => l.Slot == slot)?.Product;
             if (product == null) return null;
             string? Read(string text) => Spec(Regex.Replace(text.ToUpperInvariant(), @"DDR[\s-]*", "DDR"), @"\bDDR[345](?!\d)");
             var memory = Read(product.Name) ?? Read(product.Description);
             if (slot == "ram") return memory;
-            var socket = Spec(Text(slot), @"\bAM[45]\b");
+            var socket = PcHardware.Socket(product, slot == "cpu");
             var platformMemory = socket == "AM4" ? "DDR4" : socket == "AM5" ? "DDR5" : null;
             if (platformMemory != null && memory != null && memory != platformMemory)
                 checks.Add(new("incompatible", "Generación de memoria", $"La ficha de {product.Name} contradice su plataforma: {socket} requiere {platformMemory}, no {memory}."));
@@ -97,9 +92,11 @@ public static class PcCompatibility
         if (Text("case") != "") checks.Add(new("pending", "Espacio físico", "Revisar formato de motherboard, largo de GPU, altura del cooler y espacio para la fuente."));
         if (Text("psu") != "") checks.Add(new("pending", "Alimentación", "Verificar consumo del equipo, potencia recomendada y conectores de CPU y GPU; los watts solos no alcanzan."));
         if (Text("storage") != "") checks.Add(new("pending", "Almacenamiento", "Verificar interfaz SATA/NVMe, tamaño y puertos o ranuras libres de la motherboard."));
-        checks.Add(new("pending", "Gráficos y refrigeración", Text("gpu") == ""
-            ? "No hay GPU seleccionada: confirmar gráficos integrados y salida de video. Revisar si el procesador incluye cooler compatible."
-            : "Confirmar refrigeración del CPU y conectores de la placa de video antes de cerrar el presupuesto."));
+        if (cpu != null) {
+            var graphics = PcHardware.Graphics(cpu);
+            checks.Add(new(Text("gpu") != "" || graphics.Status == "integrated" ? "checked" : "pending", "Gráficos",
+                Text("gpu") != "" ? "Placa dedicada seleccionada. Revisá fuente, conectores y espacio." : graphics.Detail));
+        }
         return checks.ToArray();
     }
 }

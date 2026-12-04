@@ -9,6 +9,10 @@ public sealed record InvoiceLine(string Ean, string? Sku, string Name, decimal? 
     decimal? Total, string? Currency, int Page, string[] Warnings)
 {
     public decimal? Confidence => null;
+    public string? SuggestedEan { get; init; }
+    public decimal? SuggestedQuantity { get; init; }
+    public string? CatalogName { get; init; }
+    public string? CatalogStatus { get; init; }
 }
 public sealed record InvoiceExtraction(string Source, InvoiceLine[] Lines, string[] Warnings, int Pages, bool RequiresOcr, string? Reference);
 public sealed record PositionedWord(string Text, double X, double Y);
@@ -51,6 +55,7 @@ public sealed class PdfInvoiceExtractor
                 else row.Add(word);
             }
             Dictionary<string, double>? columns = null;
+            double? lastProductY = null;
             var reference = ReferenceBelowHeading(rows);
             if (reference != null) references.Add(reference);
             var currencyLabels = rows.Select(r => string.Join(" ", r.OrderBy(w => w.X).Select(w => w.Text)))
@@ -69,7 +74,12 @@ public sealed class PdfInvoiceExtractor
                     !HasCurrency(raw))
                     line = line with { Currency = documentCurrency,
                         Warnings = line.Warnings.Where(w => !w.StartsWith("Moneda")).ToArray() };
-                if (line != null) lines.Add(line);
+                if (line != null) { lines.Add(line); lastProductY = ordered[0].Y; }
+                else if (lastProductY.HasValue && lastProductY.Value - ordered[0].Y is > 0 and <= 12 && columns != null && lines.Count > 0 && lines[^1].Page == n &&
+                    ordered.All(w => w.X >= columns["name"] - 8 && w.X < columns.GetValueOrDefault("price", double.MaxValue)) &&
+                    raw.Length > 0 && lines[^1].Name.Length + raw.Length < 180 &&
+                    !Match(raw, @"^(?:subtotal|total|neto|iva|impuestos)\b").Success)
+                    { lines[^1] = lines[^1] with { Name = lines[^1].Name + " " + raw }; lastProductY = ordered[0].Y; }
                 if (lines.Count > 1000) throw new InvalidDataException("El documento supera 1000 líneas de productos.");
             }
         }
@@ -84,23 +94,18 @@ public sealed class PdfInvoiceExtractor
     public static string? ReferenceBelowHeading(List<List<PositionedWord>> rows)
     {
         var found = new HashSet<string>();
-        for (var i = 0; i + 1 < rows.Count; i++)
-        {
-            var row = rows[i].OrderBy(w => w.X).ToArray();
-            for (var j = 0; j < row.Length; j++)
-            {
-                var combined = Normal(row[j].Text) == "pedidosucursal";
-                if (!combined && (Normal(row[j].Text) != "pedido" || j + 1 >= row.Length || Normal(row[j + 1].Text) != "sucursal")) continue;
-                var right = combined ? row[j].X + 140 : row[j + 1].X + 70;
-                var below = rows.Skip(i + 1).TakeWhile(r => row[j].Y - r[0].Y <= 60)
-                    .SelectMany(r => r).Where(w => w.X >= row[j].X - 10 && w.X <= right &&
-                        Match(w.Text, @"^\d+(?:-\d+)*$").Success)
-                    .OrderByDescending(w => w.Y).ToArray();
-                if (below.Length > 0)
-                {
-                    var nearest = below.Where(w => Math.Abs(w.Y - below[0].Y) <= 3).ToArray();
-                    if (nearest.Length == 1) found.Add(nearest[0].Text);
-                }
+        for (var i = 0; i < rows.Count; i++) {
+            var ordered = rows[i].OrderBy(w => w.X).ToArray();
+            var text = string.Join(" ", ordered.Select(w => w.Text));
+            if (!Match(text, @"PEDIDO\s+(?:PARA\s+)?SUCURSAL").Success) continue;
+            var heading = ordered.FirstOrDefault(w => Normal(w.Text).StartsWith("pedido"));
+            if (heading == null) continue;
+            var sameLine = Match(text, @"\b(?:[A-Z]?\d{4,6}-\d{6,10}|\d{8})\b");
+            if (sameLine.Success) { found.Add(sameLine.Value); continue; }
+            foreach (var row in rows.Skip(i + 1).TakeWhile(r => heading.Y - r[0].Y <= 60)) {
+                var number = string.Join(" ", row.OrderBy(w => w.X).Where(w => w.X >= heading.X - 10 && w.X < heading.X + 240).Select(w => w.Text));
+                var match = Match(number, @"\b(?:[A-Z]?\d{4,6}-\d{6,10}|\d{8})\b");
+                if (match.Success) { found.Add(match.Value); break; }
             }
         }
         return found.Count == 1 ? found.Single() : null;
@@ -130,10 +135,18 @@ public sealed class PdfInvoiceExtractor
                 "precio" or "punit" or "punitario" or "preciounitario" or "unitario" => "price",
                 "importe" or "subtotal" or "total" => "total",
                 "moneda" or "currency" => "currency",
+                "iva" => "vat",
+                "bonif" or "bonificacion" or "descuento" => "discount",
                 _ => null
             };
             if (text == "precio" && i + 1 < words.Length && Normal(words[i + 1].Text) == "total" && words[i + 1].X - words[i].X < 50) key = "total";
             if (key != null && !result.ContainsKey(key)) result[key] = words[i].X;
+        }
+        if (result.ContainsKey("vat") && result.ContainsKey("discount")) {
+            if (result.ContainsKey("price")) result["price"] -= 30;
+            if (result.ContainsKey("total")) result["total"] -= 15;
+            result["vat"] -= 10;
+            result["discount"] -= 8;
         }
         return (result.ContainsKey("ean") || result.ContainsKey("sku")) && result.ContainsKey("name") &&
             (result.ContainsKey("quantity") || result.ContainsKey("price")) ? result : null;
@@ -153,6 +166,7 @@ public sealed class PdfInvoiceExtractor
         var sku = Read("sku").Trim();
         if (ean.Length != 0 && !Regex.IsMatch(ean, @"^(?:\d{8}|\d{12,14})$")) ean = "";
         if (sku.Length > 40 || sku.Any(char.IsWhiteSpace)) sku = "";
+        if (ean.Length == 0 && Regex.IsMatch(sku, @"^(?:\d{8}|\d{12,14})$")) { ean = sku; sku = ""; }
         if (ean.Length == 0 && sku.Length == 0) return null;
         var name = Read("name").Trim();
         if (name.Length == 0) return null;

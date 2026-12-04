@@ -31,6 +31,7 @@ public class PcBuilderService(GamingCityApi catalog, HttpClient http, IMemoryCac
         var currency = config["PcBuilder:PortalCurrency"];
         if (currency is not ("ARS" or "USD")) currency = null;
         if (product.Price > 0) offers.Add(Store(user, branchId, id, "Portal", "Lista del portal", product.Price.Value, currency, null));
+        if (product.VatRate == null) notices.Add("La ficha no informa IVA: confirmá la alícuota antes de cotizar.");
         if (currency == null) notices.Add("El portal no informa moneda: confirmala antes de sumar ese precio.");
         if (product.WebUrl != null && ProductPageReader.IsSafePage(product.WebUrl, product.Id)) {
             try {
@@ -42,7 +43,7 @@ public class PcBuilderService(GamingCityApi catalog, HttpClient http, IMemoryCac
             } catch (Exception ex) when (SourceFailure(ex, ct)) { notices.Add("No se pudo consultar el precio de la página."); }
         }
         notices.Add("Precios sin envío ni armado. Verificá condiciones de pago en la fuente. Cotización válida durante 15 minutos.");
-        return new(offers.ToArray(), notices.ToArray(), PcCompatibility.Category(product.Name) == "cpu" ? PcCooling.Read(product) : null);
+        return new(offers.ToArray(), notices.ToArray(), PcCompatibility.Category(product.Name) == "cpu" ? PcCooling.Read(product) : null, PcCompatibility.Category(product.Name) == "cpu" ? PcHardware.Graphics(product) : null);
     }
     public static (decimal Amount, string Currency)? ParseWebPrice(string html)
     {
@@ -109,6 +110,8 @@ public class PcBuilderService(GamingCityApi catalog, HttpClient http, IMemoryCac
         if (requireConfirmed && !stored.Confirmed) throw new ArgumentException("Confirmá la publicación de Mercado Libre antes de cotizar.");
         return stored.Offer;
     }
+    private static decimal Money(decimal amount) => decimal.Round(amount, 2, MidpointRounding.AwayFromZero);
+
     public async Task<PcQuote> Quote(int user, PcSelection[] selections, int branchId, CancellationToken ct)
     {
         if (!PcCompatibility.Valid(selections)) throw new ArgumentException("Revisá componentes y cantidades.");
@@ -117,17 +120,23 @@ public class PcBuilderService(GamingCityApi catalog, HttpClient http, IMemoryCac
             var product = await Product(selection.ProductId, branchId, ct);
             var offer = selection.OfferId == null ? null : Offer(user, branchId, product.Id, selection.OfferId, true);
             var currency = offer?.Currency ?? selection.ConfirmedCurrency;
-            lines.Add(new(selection.Slot, product, selection.Quantity, offer, currency, offer == null || currency == null ? null : offer.Amount * selection.Quantity));
+            var vat = product.VatRate ?? selection.ConfirmedVatRate;
+            var gross = offer == null || currency == null || vat == null ? (decimal?)null : Money(offer.Amount * selection.Quantity * (1 - selection.DiscountPercent / 100));
+            var net = gross == null ? (decimal?)null : Money(gross.Value / (1 + vat!.Value / 100));
+            lines.Add(new(selection.Slot, product, selection.Quantity, offer, currency, gross,
+                offer == null || vat == null ? null : decimal.Round(offer.Amount / (1 + vat.Value / 100), 4, MidpointRounding.AwayFromZero),
+                vat, selection.DiscountPercent, net, gross - net));
         }
         var checks = PcCompatibility.Check(lines.ToArray()).Concat(PcCooling.Check(selections, lines.ToArray())).ToArray();
-        if (selections.Any(i => i.UseIncludedCooler))
-            checks = checks.Select(c => c.Title == "Gráficos y refrigeración"
-                ? c with { Title = "Gráficos", Detail = lines.Any(l => l.Slot == "gpu") ? "Verificar los conectores de la placa de video." : "Confirmar gráficos integrados y salida de video del procesador." } : c).ToArray();
+        var cpu = lines.FirstOrDefault(l => l.Slot == "cpu")?.Product;
+        if (cpu != null && !lines.Any(l => l.Slot == "gpu") && PcHardware.Graphics(cpu).Status == "required")
+            throw new ArgumentException("Agregá una placa de video: el procesador elegido no tiene gráficos integrados.");
         var incompatible = checks.Where(c => c.Status == "incompatible").ToArray();
         if (incompatible.Length > 0)
             throw new ArgumentException("No se puede generar el presupuesto: " + string.Join(" ", incompatible.Select(c => c.Detail)));
         var totals = lines.Where(l => l.Subtotal != null).GroupBy(l => l.Currency!)
-            .Select(g => new PcTotal(g.Key, g.Sum(l => l.Subtotal!.Value))).ToArray();
+            .Select(g => new PcTotal(g.Key, g.Sum(l => l.Subtotal!.Value), g.Sum(l => l.NetSubtotal!.Value),
+                g.GroupBy(l => l.VatRate!.Value).OrderBy(t => t.Key).Select(t => new PcVatTotal(t.Key, t.Sum(l => l.VatAmount!.Value))).ToArray())).ToArray();
         return new(lines.ToArray(), checks, totals, lines.Count(l => l.Subtotal == null), DateTime.UtcNow);
     }
     public async Task<PcOptions> Options(PcStepRequest request, int branchId, string branchName, CancellationToken ct)

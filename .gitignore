@@ -72,3 +72,4 @@ appsettings.Local.json
 *.pfx
 *aiven*.txt
 secrets/
+TestResults/
