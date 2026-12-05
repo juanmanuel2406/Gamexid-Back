@@ -302,6 +302,20 @@ public class PcBuilderTests
         Assert.False(PcCompatibility.Valid([new("ram", "1", UseIncludedCooler: true)]));
     }
 
+    [Theory]
+    [InlineData("VGA")]
+    [InlineData("PLACA VIDEO")]
+    [InlineData("GPU")]
+    public async Task GraphicsOptionsRecognizePortalVgaAndKeepBranchStock(string search)
+    {
+        using var h = new Fixture();
+        h.Handler.CpuName = "PROCESADOR AMD RYZEN 5 5600"; h.Handler.GraphicsRows = true;
+        var result = await h.Service.Options(new("gpu", [new("cpu", "1"), new("mother", "2"), new("ram", "7")], Search: search), 3, "Caballito", default);
+        Assert.Equal("8", Assert.Single(result.Products).Product.Id);
+        Assert.All(h.Handler.Branches, b => Assert.Equal(3, b));
+        Assert.Contains("busqueda=VGA", h.Handler.Queries.Last());
+    }
+
     private sealed class Fixture : IDisposable
     {
         public GamexidDbContext Db = new(new DbContextOptionsBuilder<GamexidDbContext>().UseInMemoryDatabase(Guid.NewGuid().ToString()).Options);
@@ -334,6 +348,7 @@ public class PcBuilderTests
     {
         public int Calls;
         public bool UnknownSocket;
+        public bool GraphicsRows;
         public string? CpuName;
         public bool LegacyRam;
         public bool IncompleteDetail;
@@ -358,6 +373,7 @@ public class PcBuilderTests
                 Row("3", "PROCESADOR AM5", 2), Row("4", "MOTHER AM5 DDR5", 2), Row("5", "MOTHER AM4 DDR4", 0),
                 Row("6", "MEMORIA DDR5", 3), Row("7", LegacyRam ? "MEMORIA DDR3" : "MEMORIA DDR4", 3)
             };
+            if (GraphicsRows) rows = [.. rows, Row("8", "VGA MSI RTX 3060 VENTUS 12GB NVIDIA", 2), Row("9", "CABLE VGA 1.8 Mts", 3), Row("10", "VGA RX 7600", 0)];
             object result = request.RequestUri.AbsolutePath.Contains("saasgateway")
                 ? IncompleteDetail ? Row("1", "VGA RTX 4080 GDDR6", 10) : rows.Single(r => JsonSerializer.SerializeToElement(r).GetProperty("idproducto").GetString() == request.RequestUri.Segments.Last()) : rows;
             return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(JsonSerializer.Serialize(new { estado = true, resultados = result })) });

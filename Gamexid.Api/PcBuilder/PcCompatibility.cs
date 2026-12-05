@@ -14,19 +14,19 @@ public static class PcCompatibility
 
     public static string? Category(string name)
     {
-        var value = name.ToUpperInvariant();
+        var value = name.Trim().ToUpperInvariant();
         return value.StartsWith("PROCESADOR") || value.StartsWith("CPU ") ? "cpu" :
             value.StartsWith("MOTHER") || value.StartsWith("PLACA MADRE") ? "mother" :
             value.StartsWith("MEMORIA DDR") || value.StartsWith("MEMORIA RAM") || value.StartsWith("RAM ") ? "ram" :
             value.StartsWith("GABINETE") ? "case" : value.StartsWith("FUENTE") ? "psu" :
-            value.StartsWith("PLACA DE VIDEO") || value.StartsWith("PLACA VIDEO") ? "gpu" :
+            value.StartsWith("VGA ") || value.StartsWith("PLACA DE VIDEO") || value.StartsWith("PLACA VIDEO") ? "gpu" :
             value.StartsWith("DISCO") || value.StartsWith("SSD ") ? "storage" :
             value.StartsWith("COOLER CPU") || value.StartsWith("CPU COOLER") || value.StartsWith("WATER COOLER") ||
             value.StartsWith("REFRIGERACION") ? "cooler" : null;
     }
     public static string SearchTerm(string slot) => slot switch {
         "cpu" => "PROCESADOR", "mother" => "MOTHER", "ram" => "MEMORIA", "storage" => "DISCO",
-        "gpu" => "PLACA", "psu" => "FUENTE", "case" => "GABINETE", "cooler" => "COOLER",
+        "gpu" => "VGA", "psu" => "FUENTE", "case" => "GABINETE", "cooler" => "COOLER",
         _ => throw new ArgumentException("Paso inválido.")
     };
     public static string[] Prerequisites(string slot) => slot switch {

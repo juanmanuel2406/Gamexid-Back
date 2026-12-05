@@ -7,6 +7,15 @@ namespace Gamexid.Tests;
 
 public class RevisionTests
 {
+    [Theory]
+    [InlineData("VGA MSI RTX 3060 VENTUS 2X OC 12GB NVIDIA", "gpu")]
+    [InlineData("VGA AMD RADEON RX 7600", "gpu")]
+    [InlineData("PLACA DE VIDEO NVIDIA GTX 1650", "gpu")]
+    [InlineData("CABLE VGA 1.8 Mts", null)]
+    [InlineData("ADAPTADOR DVI A VGA", null)]
+    public void PortalGraphicsCardsExcludeVgaAccessories(string name, string? category)
+        => Assert.Equal(category, PcCompatibility.Category(name));
+
     private static GamingCityProduct P(string name) => new("1", name, "", "", "", 100, 10);
     [Theory]
     [InlineData("PROCESADOR AMD RYZEN 5 3400G", "MOTHER B550M AM4", "incompatible")]

@@ -145,6 +145,7 @@ public class PcBuilderService(GamingCityApi catalog, HttpClient http, IMemoryCac
             request.Quantity < 1 || request.Quantity > (request.Slot is "ram" or "storage" ? 4 : 1))
             throw new ArgumentException("Revisá el paso, los componentes y las cantidades.");
         var term = string.IsNullOrWhiteSpace(request.Search) ? PcCompatibility.SearchTerm(request.Slot) : GamingCityApi.ValidateSearch(request.Search);
+        if (request.Slot == "gpu" && term.ToUpperInvariant() is "PLACA" or "PLACA VIDEO" or "PLACA DE VIDEO" or "GPU" or "TARJETA GRAFICA") term = "VGA";
         var selections = request.Items.Where(i => i.Slot != request.Slot).ToArray();
         var missing = PcCompatibility.Prerequisites(request.Slot).Where(slot => !selections.Any(i => i.Slot == slot)).ToArray();
         if (missing.Length > 0) return new(0, branchName, request.Slot, [], false, missing, [], DateTime.UtcNow);
