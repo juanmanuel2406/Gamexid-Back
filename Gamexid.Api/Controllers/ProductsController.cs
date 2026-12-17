@@ -10,15 +10,8 @@ public record CreateProductRequest(
     [Required, RegularExpression(@"^(?:\d{8}|\d{12,14})$")] string Ean,
     bool RequiresSerialNumber);
 [ApiController, Route("api/products")]
-public class ProductsController : ControllerBase
+public class ProductsController(GamexidDbContext db) : ControllerBase
 {
-    private readonly GamexidDbContext db;
-
-    public ProductsController(GamexidDbContext db)
-    {
-        this.db = db;
-    }
-
     [HttpGet]
     public async Task<IActionResult> GetAll(CancellationToken ct)
     {
@@ -40,9 +33,13 @@ public class ProductsController : ControllerBase
         if (value.Length is < 1 or > 100 || value.Any(char.IsControl))
             return BadRequest(new { mensaje = "Ingresá un EAN, SKU o serial de hasta 100 caracteres." });
         var normalized = value.ToUpperInvariant();
-        var unit = await db.SerializedUnits.AsNoTracking().SingleOrDefaultAsync(x => x.SerialNumber.ToUpper() == normalized, ct);
+        var unit = await db.SerializedUnits.AsNoTracking().SingleOrDefaultAsync(x => x.SerialNumber == normalized, ct);
+        var actor = await User.ActiveUserAsync(db, ct);
+        if (actor == null) return Unauthorized();
+        if (unit != null && actor.Role != UserRole.Administrator && actor.BranchId != unit.CurrentBranchId)
+            return NotFound();
         var candidates = await db.Products.AsNoTracking().Where(p => p.IsActive &&
-            (p.Ean == value || p.Sku.ToUpper() == normalized || (unit != null && p.Id == unit.ProductId))).ToListAsync(ct);
+            (p.Ean == value || p.Sku == normalized || (unit != null && p.Id == unit.ProductId))).ToListAsync(ct);
         if (candidates.Count > 1)
             return Conflict(new { mensaje = "El código coincide con más de un producto. Identificá el producto por su EAN.", code = "ambiguous_code" });
         if (candidates.Count == 0)
@@ -61,15 +58,7 @@ public class ProductsController : ControllerBase
                 code = "unknown_code", suggestions });
         }
         var product = candidates[0];
-        var matchedBy = "sku";
-        if (unit != null)
-        {
-            matchedBy = "serial";
-        }
-        else if (product.Ean == value)
-        {
-            matchedBy = "ean";
-        }
+        var matchedBy = unit != null ? "serial" : product.Ean == value ? "ean" : "sku";
         return Ok(new { product, matchedBy, unit, alreadyInInventory = unit != null });
     }
 
@@ -84,6 +73,13 @@ public class ProductsController : ControllerBase
     [HttpGet("{id:int}/units")]
     public async Task<IActionResult> Units(int id, CancellationToken ct, int? branchId = null)
     {
+        var actor = await User.ActiveUserAsync(db, ct);
+        if (actor == null) return Unauthorized();
+        if (actor.Role != UserRole.Administrator)
+        {
+            if (actor.BranchId == null || (branchId.HasValue && branchId != actor.BranchId)) return Forbid();
+            branchId = actor.BranchId;
+        }
         var unidades = await db.SerializedUnits.AsNoTracking()
             .Where(unidad => unidad.ProductId == id && (branchId == null || unidad.CurrentBranchId == branchId))
             .OrderBy(unidad => unidad.SerialNumber)
@@ -97,7 +93,7 @@ public class ProductsController : ControllerBase
         var name = request.Name.Trim();
         if (sku.Length == 0 || name.Length == 0 || sku.Any(char.IsControl))
             return BadRequest(new { mensaje = "Completá nombre y SKU válidos." });
-        if (await db.Products.AnyAsync(x => x.Sku.ToUpper() == sku.ToUpper() || x.Ean == request.Ean, ct))
+        if (await db.Products.AnyAsync(x => x.Sku == sku || x.Ean == request.Ean, ct))
             return Conflict(new { mensaje = "El SKU o EAN ya está registrado." });
         var product = new Product { Sku = sku, Name = name, Ean = request.Ean, RequiresSerialNumber = request.RequiresSerialNumber };
         db.Products.Add(product);

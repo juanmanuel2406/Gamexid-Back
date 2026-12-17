@@ -9,8 +9,8 @@ public static class AdminProvisioning
     public static async Task CreateAsync(GamexidDbContext db)
     {
         if (await db.Users.AnyAsync()) throw new InvalidOperationException("Ya existen usuarios. No se sobrescriben cuentas.");
-        Console.Write("Correo del administrador: ");
-        var email = (Console.ReadLine() ?? "").Trim().ToLowerInvariant();
+        Console.Write("Usuario del administrador: ");
+        var username = (Console.ReadLine() ?? "").Trim().ToLowerInvariant();
         Console.Write("Nombre: ");
         var name = (Console.ReadLine() ?? "").Trim();
         Console.Write("Contraseña (entrada oculta): ");
@@ -24,11 +24,11 @@ public static class AdminProvisioning
                 else if (!char.IsControl(key.KeyChar)) password += key.KeyChar;
             Console.WriteLine();
         }
-        if (!new System.ComponentModel.DataAnnotations.EmailAddressAttribute().IsValid(email) ||
-            email.Length > 160 || name.Length is < 1 or > 120 || password.Length is < 8 or > 72)
-            throw new InvalidOperationException("Revisá correo, nombre y contraseña (8 a 72 caracteres).");
-        db.Users.Add(new User { Email = email, FullName = name, PasswordHash = BCrypt.Net.BCrypt.HashPassword(password), Role = UserRole.Administrator });
+        if (string.IsNullOrWhiteSpace(username) ||
+            username.Length > 160 || name.Length is < 1 or > 120 || password.Length < 12 || System.Text.Encoding.UTF8.GetByteCount(password) > 72)
+            throw new InvalidOperationException("Revisá usuario, nombre y contraseña (mínimo 12 caracteres, máximo 72 bytes).");
+        db.Users.Add(new User { Username = username, Confirmed = true, FullName = name, PasswordHash = BCrypt.Net.BCrypt.HashPassword(password), Role = UserRole.Administrator });
         await db.SaveChangesAsync();
-        Console.WriteLine("Administrador creado. La contraseña no se guardó en texto plano.");
+        Console.WriteLine("Administrador creado.");
     }
 }

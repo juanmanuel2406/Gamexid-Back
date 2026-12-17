@@ -7,7 +7,7 @@ using Gamexid.Services;
 
 namespace Gamexid.Api.AI;
 
-public class ProductWebResearch(HttpClient http, IConfiguration config)
+public class ProductWebResearch(HttpClient http, IConfiguration config, GeminiUsage? usage = null)
 {
     public static readonly string[] Topics = ["especificaciones", "compatibilidad", "refrigeracion", "conectividad", "rendimiento", "uso"];
 
@@ -71,7 +71,9 @@ public class ProductWebResearch(HttpClient http, IConfiguration config)
             if (buffer.Length + count > 500_000) throw new InvalidDataException("Response limit");
             buffer.Write(bytes, 0, count);
         }
-        return Parse(JsonNode.Parse(buffer.ToArray())?["candidates"]?[0], productId, title);
+        var json = JsonNode.Parse(buffer.ToArray());
+        usage?.Record(model, json?["usageMetadata"]);
+        return Parse(json?["candidates"]?[0], productId, title);
     }
 
     public static AiWebResearch? Parse(JsonNode? candidate, GamingCityProduct product) => Parse(candidate, product.Id, product.Name);

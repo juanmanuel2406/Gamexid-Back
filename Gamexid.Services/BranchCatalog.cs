@@ -7,7 +7,7 @@ public static class BranchCatalog
     {
         var codes = await db.Branches.Select(b => b.Code).ToListAsync();
         var official = new Branch[] {
-            new() { Code = "DEP-CENTRAL", Name = "Morón (Depósito Central)", Address = "Av. Rivadavia 17939, Morón, PBA" },
+            new() { Code = StockRules.Depot, Name = "Morón (Depósito Central)", Address = "Av. Rivadavia 17939, Morón, PBA" },
             new() { Code = "GX-UNICENTER", Name = "Unicenter Shopping", Address = "Paraná 3745, Martínez, PBA" },
             new() { Code = "GX-LAPLATA", Name = "La Plata", Address = "Cno. Gral. Manuel Belgrano 1550 (Local 12), Gonnet, PBA" },
             new() { Code = "GX-SANMIGUEL", Name = "San Miguel", Address = "Paunero 1373, San Miguel, PBA" },

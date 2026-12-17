@@ -1,5 +1,3 @@
-using System.Security.Claims;
-using Gamexid.Models;
 using Gamexid.Services;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
@@ -22,11 +20,10 @@ public class CatalogController(GamexidDbContext db, GamingCityApi catalog) : Con
 
     private async Task<IActionResult> Read<T>(int branchId, Func<GamingCityBranch, Task<T>> read, CancellationToken ct)
     {
-        if (!int.TryParse(User.FindFirstValue(ClaimTypes.NameIdentifier), out var id)) return Unauthorized();
-        var user = await db.Users.AsNoTracking().SingleOrDefaultAsync(u => u.Id == id && u.IsActive, ct);
+        var user = await User.ActiveUserAsync(db, ct);
         if (user == null) return Unauthorized();
         if (branchId <= 0) return BadRequest(new { mensaje = "Seleccioná una sucursal." });
-        if (user.Role != UserRole.Administrator && user.BranchId != branchId) return Forbid();
+        if (!user.CanAccessBranch(branchId)) return Forbid();
         var branch = await db.Branches.AsNoTracking().SingleOrDefaultAsync(b => b.Id == branchId && b.IsActive, ct);
         if (branch == null) return BadRequest(new { mensaje = "La sucursal no está activa." });
         try { return Ok(new { data = await read(catalog.ForGamexidBranch(branch.Code)), branchId = branch.Id, branchName = branch.Name }); }

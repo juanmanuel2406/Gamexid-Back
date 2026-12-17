@@ -21,6 +21,7 @@ public sealed class PdfInvoiceExtractor
     public const int MaxBytes = 10 * 1024 * 1024;
     private static readonly TimeSpan RegexLimit = TimeSpan.FromMilliseconds(100);
     private static Match Match(string text, string pattern) => Regex.Match(text, pattern, RegexOptions.IgnoreCase | RegexOptions.CultureInvariant, RegexLimit);
+    // Un PDF puede contener solo una imagen. En ese caso no inferimos cantidades.
     public InvoiceExtraction Extract(byte[] bytes, CancellationToken ct = default)
     {
         if (bytes.Length is < 5 or > MaxBytes || Encoding.ASCII.GetString(bytes, 0, 5) != "%PDF-")

@@ -326,7 +326,7 @@ public class PcBuilderTests
         public Fixture()
         {
             Db.Branches.AddRange(new Branch { Id = 2, Code = "DEP-CENTRAL", Name = "Depósito" }, new Branch { Id = 13, Code = "GX-CABALLITO", Name = "Caballito" });
-            Db.Users.Add(new User { Id = 7, FullName = "Operador", Email = "test@example.com", PasswordHash = "unused", BranchId = 13 });
+            Db.Users.Add(new User { Id = 7, FullName = "Operador", Username = "test@example.com", PasswordHash = "unused", BranchId = 13 });
             Db.SaveChanges();
             var config = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string,string?> {
                 ["GamingCitySaaS:Iue"] = "test", ["PcBuilder:PortalCurrency"] = "ARS",

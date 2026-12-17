@@ -123,6 +123,33 @@ namespace Gamexid.Services.Migrations
                     b.ToTable("InventoryMovementItems");
                 });
 
+            modelBuilder.Entity("Gamexid.Models.LoginEvent", b =>
+                {
+                    b.Property<long>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint");
+
+                    MySqlPropertyBuilderExtensions.UseMySqlIdentityColumn(b.Property<long>("Id"));
+
+                    b.Property<DateTime>("CreatedUtc")
+                        .HasColumnType("datetime(6)");
+
+                    b.Property<string>("Ip")
+                        .IsRequired()
+                        .HasColumnType("longtext");
+
+                    b.Property<string>("Outcome")
+                        .IsRequired()
+                        .HasColumnType("longtext");
+
+                    b.Property<int?>("UserId")
+                        .HasColumnType("int");
+
+                    b.HasKey("Id");
+
+                    b.ToTable("LoginEvents");
+                });
+
             modelBuilder.Entity("Gamexid.Models.Order", b =>
                 {
                     b.Property<Guid>("Id")
@@ -262,50 +289,12 @@ namespace Gamexid.Services.Migrations
                     b.HasIndex("Ean")
                         .IsUnique();
 
+                    b.HasIndex("Name");
+
                     b.HasIndex("Sku")
                         .IsUnique();
 
                     b.ToTable("Products");
-                });
-
-            modelBuilder.Entity("Gamexid.Models.SerialNumber", b =>
-                {
-                    b.Property<int>("Id")
-                        .ValueGeneratedOnAdd()
-                        .HasColumnType("int");
-
-                    MySqlPropertyBuilderExtensions.UseMySqlIdentityColumn(b.Property<int>("Id"));
-
-                    b.Property<int>("OrderItemId")
-                        .HasColumnType("int");
-
-                    b.Property<DateTime>("ScannedDate")
-                        .HasColumnType("datetime(6)");
-
-                    b.Property<string>("Serial")
-                        .IsRequired()
-                        .HasMaxLength(100)
-                        .HasColumnType("varchar(100)");
-
-                    b.Property<int>("SerializedUnitId")
-                        .HasColumnType("int");
-
-                    b.Property<string>("Status")
-                        .IsRequired()
-                        .HasMaxLength(20)
-                        .HasColumnType("varchar(20)");
-
-                    b.HasKey("Id");
-
-                    b.HasIndex("OrderItemId");
-
-                    b.HasIndex("Serial")
-                        .IsUnique();
-
-                    b.HasIndex("SerializedUnitId")
-                        .IsUnique();
-
-                    b.ToTable("SerialNumbers");
                 });
 
             modelBuilder.Entity("Gamexid.Models.SerializedUnit", b =>
@@ -319,8 +308,21 @@ namespace Gamexid.Services.Migrations
                     b.Property<int?>("CurrentBranchId")
                         .HasColumnType("int");
 
+                    b.Property<int?>("InTransitTo")
+                        .HasColumnType("int");
+
+                    b.Property<int?>("OrderItemId")
+                        .HasColumnType("int");
+
                     b.Property<int>("ProductId")
                         .HasColumnType("int");
+
+                    b.Property<Guid>("Revision")
+                        .IsConcurrencyToken()
+                        .HasColumnType("char(36)");
+
+                    b.Property<DateTime?>("ScannedDate")
+                        .HasColumnType("datetime(6)");
 
                     b.Property<string>("SerialNumber")
                         .IsRequired()
@@ -334,12 +336,16 @@ namespace Gamexid.Services.Migrations
 
                     b.HasKey("Id");
 
-                    b.HasIndex("CurrentBranchId");
+                    b.HasIndex("InTransitTo");
+
+                    b.HasIndex("OrderItemId");
 
                     b.HasIndex("ProductId");
 
                     b.HasIndex("SerialNumber")
                         .IsUnique();
+
+                    b.HasIndex("CurrentBranchId", "Status", "ProductId");
 
                     b.ToTable("SerializedUnits");
                 });
@@ -352,13 +358,24 @@ namespace Gamexid.Services.Migrations
 
                     MySqlPropertyBuilderExtensions.UseMySqlIdentityColumn(b.Property<int>("Id"));
 
+                    b.Property<int>("Attempts")
+                        .HasColumnType("int");
+
                     b.Property<int?>("BranchId")
                         .HasColumnType("int");
 
-                    b.Property<string>("Email")
-                        .IsRequired()
-                        .HasMaxLength(160)
-                        .HasColumnType("varchar(160)");
+                    b.Property<string>("Challenge")
+                        .HasMaxLength(64)
+                        .HasColumnType("varchar(64)");
+
+                    b.Property<DateTime?>("CodeExpiry")
+                        .HasColumnType("datetime(6)");
+
+                    b.Property<bool>("Confirmed")
+                        .HasColumnType("tinyint(1)");
+
+                    b.Property<int>("Failures")
+                        .HasColumnType("int");
 
                     b.Property<string>("FullName")
                         .IsRequired()
@@ -368,19 +385,43 @@ namespace Gamexid.Services.Migrations
                     b.Property<bool>("IsActive")
                         .HasColumnType("tinyint(1)");
 
+                    b.Property<long>("LastStep")
+                        .HasColumnType("bigint");
+
+                    b.Property<DateTime?>("LockedUntil")
+                        .HasColumnType("datetime(6)");
+
                     b.Property<string>("PasswordHash")
                         .IsRequired()
                         .HasMaxLength(100)
                         .HasColumnType("varchar(100)");
 
+                    b.Property<string>("ProtectedTotp")
+                        .HasColumnType("longtext");
+
+                    b.Property<Guid>("Revision")
+                        .IsConcurrencyToken()
+                        .HasColumnType("char(36)");
+
                     b.Property<int>("Role")
                         .HasColumnType("int");
+
+                    b.Property<Guid>("SessionVersion")
+                        .HasColumnType("char(36)");
+
+                    b.Property<string>("Username")
+                        .IsRequired()
+                        .HasMaxLength(160)
+                        .HasColumnType("varchar(160)");
 
                     b.HasKey("Id");
 
                     b.HasIndex("BranchId");
 
-                    b.HasIndex("Email")
+                    b.HasIndex("Challenge")
+                        .IsUnique();
+
+                    b.HasIndex("Username")
                         .IsUnique();
 
                     b.ToTable("Users");
@@ -454,26 +495,21 @@ namespace Gamexid.Services.Migrations
                         .IsRequired();
                 });
 
-            modelBuilder.Entity("Gamexid.Models.SerialNumber", b =>
-                {
-                    b.HasOne("Gamexid.Models.OrderItem", null)
-                        .WithMany("Serials")
-                        .HasForeignKey("OrderItemId")
-                        .OnDelete(DeleteBehavior.Restrict)
-                        .IsRequired();
-
-                    b.HasOne("Gamexid.Models.SerializedUnit", null)
-                        .WithMany()
-                        .HasForeignKey("SerializedUnitId")
-                        .OnDelete(DeleteBehavior.Restrict)
-                        .IsRequired();
-                });
-
             modelBuilder.Entity("Gamexid.Models.SerializedUnit", b =>
                 {
                     b.HasOne("Gamexid.Models.Branch", null)
                         .WithMany()
                         .HasForeignKey("CurrentBranchId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.HasOne("Gamexid.Models.Branch", null)
+                        .WithMany()
+                        .HasForeignKey("InTransitTo")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.HasOne("Gamexid.Models.OrderItem", null)
+                        .WithMany("Serials")
+                        .HasForeignKey("OrderItemId")
                         .OnDelete(DeleteBehavior.Restrict);
 
                     b.HasOne("Gamexid.Models.Product", null)

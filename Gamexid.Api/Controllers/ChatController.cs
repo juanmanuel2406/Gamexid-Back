@@ -1,5 +1,3 @@
-using System.Security.Claims;
-using Gamexid.Models;
 using Gamexid.Services;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
@@ -14,14 +12,14 @@ public class ChatController(GamexidDbContext db, IGamexidAiService ai) : Control
     [HttpGet("status")]
     public async Task<IActionResult> Status(CancellationToken ct)
     {
-        if (await Actor(ct) == null) return Unauthorized();
+        if (await User.ActiveUserAsync(db, ct) == null) return Unauthorized();
         return Ok(new { configured = ai.IsConfigured, provider = "Gemini" });
     }
 
     [HttpPost("ask"), EnableRateLimiting("chat"), RequestSizeLimit(65536)]
     public async Task<IActionResult> Ask(AiQuestion question, CancellationToken ct)
     {
-        var actor = await Actor(ct);
+        var actor = await User.ActiveUserAsync(db, ct);
         if (actor == null) return Unauthorized();
         if (string.IsNullOrWhiteSpace(question.Mensaje) || question.Mensaje.Length > 1500 ||
             question.ContextoPantalla is not ("Productos" or "Pedidos" or "Armado") || question.SucursalId <= 0 ||
@@ -34,7 +32,7 @@ public class ChatController(GamexidDbContext db, IGamexidAiService ai) : Control
             question.ProductosAnteriores?.Any(id => string.IsNullOrEmpty(id) || id.Length > 20 || id.Any(c => c is < '0' or > '9')) == true ||
             question.PreguntasAnteriores?.Any(text => text == null || text.Length > 1500) == true)
             return BadRequest(new { mensaje = "Revisá el mensaje, la pantalla y la sucursal seleccionada." });
-        if (actor.Role != UserRole.Administrator && actor.BranchId != question.SucursalId) return Forbid();
+        if (!actor.CanAccessBranch(question.SucursalId)) return Forbid();
         var branch = await db.Branches.AsNoTracking().FirstOrDefaultAsync(b => b.Id == question.SucursalId && b.IsActive, ct);
         if (branch == null) return BadRequest(new { mensaje = "Seleccioná una sucursal activa." });
         if (!ai.IsConfigured) return StatusCode(503, new { mensaje = "El asistente todavía no está activado. Falta configurar Gemini en el servidor." });
@@ -52,11 +50,5 @@ public class ChatController(GamexidDbContext db, IGamexidAiService ai) : Control
         {
             return StatusCode(502, new { mensaje = "No pude completar la consulta. Reintentá en un momento; no se modificó ningún dato." });
         }
-    }
-
-    private async Task<User?> Actor(CancellationToken ct)
-    {
-        if (!int.TryParse(User.FindFirstValue(ClaimTypes.NameIdentifier), out var id)) return null;
-        return await db.Users.AsNoTracking().FirstOrDefaultAsync(u => u.Id == id && u.IsActive, ct);
     }
 }

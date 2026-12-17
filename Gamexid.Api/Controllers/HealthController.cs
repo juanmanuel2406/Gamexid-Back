@@ -8,10 +8,7 @@ namespace Gamexid.Api.Controllers;
 [ApiController]
 public class HealthController(DatabaseConfiguration database, IServiceProvider services) : ControllerBase
 {
-    [AllowAnonymous, HttpGet("api/health/live")]
-    public IActionResult Live() => Ok(new { status = "ok", service = "Gamexid API" });
-
-    [AllowAnonymous, HttpGet("api/health"), HttpGet("api/access/health")]
+    [HttpGet("api/health/ready")]
     public async Task<IActionResult> Get(CancellationToken ct)
     {
         if (database.ConnectionString is null)

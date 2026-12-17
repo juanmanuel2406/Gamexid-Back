@@ -1,7 +1,5 @@
 using Gamexid.Services;
-using Gamexid.Models;
 using Microsoft.EntityFrameworkCore;
-using System.Security.Claims;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.RateLimiting;
 
@@ -22,10 +20,9 @@ public class DocumentsController(PdfInvoiceExtractor extractor, GamexidDbContext
         try {
             var result = extractor.Extract(buffer.ToArray(), ct);
             if (branchId != null) {
-                if (!int.TryParse(User.FindFirstValue(ClaimTypes.NameIdentifier), out var userId)) return Unauthorized();
-                var user = await db.Users.AsNoTracking().SingleOrDefaultAsync(u => u.Id == userId && u.IsActive, ct);
+                var user = await User.ActiveUserAsync(db, ct);
                 if (user == null) return Unauthorized();
-                if (user.Role != UserRole.Administrator && user.BranchId != branchId) return Forbid();
+                if (!user.CanAccessBranch(branchId.Value)) return Forbid();
                 var branch = await db.Branches.AsNoTracking().SingleOrDefaultAsync(b => b.Id == branchId && b.IsActive, ct);
                 if (branch == null) return BadRequest(new { mensaje = "Seleccioná una sucursal activa." });
                 try {

@@ -19,7 +19,6 @@
   <ItemGroup>
     <ProjectReference Include="..\Gamexid.Models\Gamexid.Models.csproj" />
     <ProjectReference Include="..\Gamexid.Services\Gamexid.Services.csproj" />
-    <Compile Include="..\Gamexid.Access\GamingCityApi.cs" Link="Integrations\GamingCityApi.cs" />
   </ItemGroup>
 
 </Project>

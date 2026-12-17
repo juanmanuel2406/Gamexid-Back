@@ -6,8 +6,9 @@ public sealed record GamingCityProduct(string Id, string Name, string Code, stri
 public sealed record GamingCityBranch(int Id, string Name, int DepotId);
 public sealed record GamingCityCatalog(GamingCityProduct[] Products, int Total, bool Truncated, int Page = 1, int PageSize = 100, decimal TotalStock = 0);
 
-public sealed class GamingCityApi(HttpClient http, IConfiguration config)
+public sealed class GamingCityApi(HttpClient http, IConfiguration config, Microsoft.Extensions.Caching.Memory.IMemoryCache? cache = null)
 {
+    private const int PortalDepot = 6;
     public static bool IsConfigured(IConfiguration config) =>
         !string.IsNullOrWhiteSpace(config["GamingCitySaaS:Iue"]);
 
@@ -18,7 +19,7 @@ public sealed class GamingCityApi(HttpClient http, IConfiguration config)
     public GamingCityBranch ForGamexidBranch(string code)
     {
         var mappings = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase) {
-            ["DEP-CENTRAL"] = 6, ["GX-UNICENTER"] = 14, ["GX-LAPLATA"] = 10,
+            [Gamexid.Services.StockRules.Depot] = PortalDepot, ["GX-UNICENTER"] = 14, ["GX-LAPLATA"] = 10,
             ["GX-SANMIGUEL"] = 9, ["GX-SANISIDRO"] = 11, ["GX-MERLO"] = 12,
             ["GX-CATAN1"] = 5, ["GX-CATAN2"] = 7, ["GX-BELGRANO"] = 22,
             ["GX-ABASTO"] = 8, ["GX-PALERMO"] = 18, ["GX-CABALLITO"] = 3,
@@ -40,7 +41,7 @@ public sealed class GamingCityApi(HttpClient http, IConfiguration config)
             if (branchId.HasValue) throw new ArgumentException("Sucursal del portal no configurada.");
             return (new(6, "Depósito", 1), config["GamingCitySaaS:Iue"]!);
         }
-        var branch = branches.FirstOrDefault(b => b.Id == (branchId ?? 6))
+        var branch = branches.FirstOrDefault(b => b.Id == (branchId ?? PortalDepot))
             ?? throw new ArgumentException("Seleccioná una sucursal válida del portal.");
         var key = config.GetSection("GamingCitySaaS:Branches").GetChildren()
             .First(b => b.GetValue<int>("Id") == branch.Id)["Iue"];
@@ -55,9 +56,9 @@ public sealed class GamingCityApi(HttpClient http, IConfiguration config)
     private decimal AvailableStock(JsonElement row, int branchId)
     {
         var stock = decimal.Truncate(Numeric(row, "stockactual"));
-        var accountBranch = config.GetValue<int?>("GamingCitySaaS:PortalUserBranchId") ?? 6;
-        if (accountBranch is not (-1 or 6)) {
-            var minimum = branchId is 1 or 6 ? decimal.Truncate(Numeric(row, "stockminimo")) : 0;
+        var accountBranch = config.GetValue<int?>("GamingCitySaaS:PortalUserBranchId") ?? PortalDepot;
+        if (accountBranch is not (-1 or PortalDepot)) {
+            var minimum = branchId is 1 or PortalDepot ? decimal.Truncate(Numeric(row, "stockminimo")) : 0;
             stock = minimum == -3 ? 0 : stock - minimum;
         }
         return stock;
@@ -68,7 +69,7 @@ public sealed class GamingCityApi(HttpClient http, IConfiguration config)
         if (Text(row, "nombre").Contains("xxx", StringComparison.OrdinalIgnoreCase)) return false;
         var combo = Text(row, "combo") == "1";
         return (!hideCombos || !combo) && (!onlyInStock || AvailableStock(row, branchId) > 0 ||
-            (combo && branchId is 1 or 6 && Numeric(row, "stockdinamico") > 0));
+            (combo && branchId is 1 or PortalDepot && Numeric(row, "stockdinamico") > 0));
     }
 
     public static string ValidateSearch(string? search)
@@ -134,6 +135,30 @@ public sealed class GamingCityApi(HttpClient http, IConfiguration config)
     }
 
     private async Task<JsonDocument> Request(string path, string key, CancellationToken ct)
+    {
+        var cacheKey = "catalog:" + CacheKey(path, key);
+        if (cache?.TryGetValue(cacheKey, out var saved) == true && saved is string json)
+            return JsonDocument.Parse(json);
+        JsonDocument document;
+        try { document = await Fetch(path, key, ct); }
+        catch (HttpRequestException ex) when (ex.StatusCode == null || (int)ex.StatusCode >= 500)
+        {
+            await Task.Delay(350, ct);
+            document = await Fetch(path, key, ct);
+        }
+        if (cache != null)
+        {
+            using var entry = cache.CreateEntry(cacheKey);
+            entry.AbsoluteExpirationRelativeToNow = TimeSpan.FromSeconds(20);
+            entry.Value = document.RootElement.GetRawText();
+        }
+        return document;
+    }
+
+    private static string CacheKey(string path, string key) =>
+        Gamexid.Api.LoginCodes.Hash(path + "|" + key);
+
+    private async Task<JsonDocument> Fetch(string path, string key, CancellationToken ct)
     {
         using var deadline = CancellationTokenSource.CreateLinkedTokenSource(ct);
         deadline.CancelAfter(TimeSpan.FromSeconds(20));
@@ -206,20 +231,6 @@ public sealed class GamingCityApi(HttpClient http, IConfiguration config)
             string.IsNullOrEmpty(webUrl) ? null : webUrl, Number("iva") is >= 0 and <= 100 ? Number("iva") : null);
     }
 
-    private static async Task<IResult> Respond<T>(Func<Task<T>> action)
-    {
-        try { return Results.Ok(new { source = "Gaming City", readOnly = true, data = await action() }); }
-        catch (KeyNotFoundException e) { return Results.NotFound(new { mensaje = e.Message }); }
-        catch (ArgumentException e) { return Results.BadRequest(new { mensaje = e.Message }); }
-        catch (InvalidOperationException e) { return Results.Json(new { mensaje = e.Message }, statusCode: 503); }
-        catch (HttpRequestException e) when (e.StatusCode == System.Net.HttpStatusCode.TooManyRequests) {
-            return Results.Json(new { mensaje = "Gaming City limitó temporalmente las consultas. Esperá unos segundos y volvé a intentar." }, statusCode: 429);
-        }
-        catch (Exception e) when (e is HttpRequestException or IOException or InvalidDataException or JsonException or OperationCanceledException) {
-            return Results.Json(new { mensaje = "No se pudo consultar Gaming City. Reintentá con una búsqueda más específica." }, statusCode: 502);
-        }
-    }
-
     public static void Map(WebApplication app)
     {
         app.MapGet("/api/access/gc/status", (IConfiguration config) => Results.Ok(new {
@@ -227,9 +238,5 @@ public sealed class GamingCityApi(HttpClient http, IConfiguration config)
             status = IsConfigured(config) ? "configured_unverified" : "missing_credentials"
         })).RequireAuthorization();
         app.MapGet("/api/access/gc/branches", (GamingCityApi gc) => Results.Ok(gc.Branches())).RequireAuthorization();
-        app.MapGet("/api/access/gc/products", (string? search, int? branchId, bool? onlyInStock, bool? hideCombos, GamingCityApi gc, CancellationToken ct) =>
-            Respond(() => gc.Query("products", search, ct, branchId, onlyInStock ?? true, hideCombos ?? true))).RequireAuthorization().RequireRateLimiting("gc");
-        app.MapGet("/api/access/gc/products/{id}", (string id, int? branchId, GamingCityApi gc, CancellationToken ct) =>
-            Respond(() => gc.ById(id, ct, branchId))).RequireAuthorization().RequireRateLimiting("gc");
     }
 }

@@ -8,7 +8,7 @@ Verificado por SSH el 13 de noviembre de 2026.
 | Backend .NET 9 | Mismo VPS, servicio `gamexid-api`, `127.0.0.1:5099` | Recibe las solicitudes `/api` enviadas por Nginx. |
 | Acceso heredado | Servicio `gamexid-access`, `127.0.0.1:5098` | Conserva login/logout y las cookies compartidas. |
 | MySQL | Servicio administrado Aiven | Guarda usuarios, sedes, pedidos, productos propios e inventario. Conexión TLS con certificado verificado. |
-| Código fuente | GitHub: `juanmanuel2406/Gamexid-Back` y `Gamexid-Front` | Historial y colaboración; GitHub no ejecuta estos servicios. |
+| Código fuente | Repositorio unificado con `backend` y `frontend` | Historial y colaboración; GitHub no ejecuta estos servicios. |
 | Catálogo | API externa de Gaming City | Catálogo y stock del portal por sede. |
 | Asistente | API de Gemini, Google | Interpretación de preguntas y llamada a herramientas de solo lectura. |
 
@@ -21,7 +21,7 @@ Verificado por SSH el 13 de noviembre de 2026.
 - Configuración privada del backend: `/etc/gamexid-api/appsettings.Production.json`.
   Las claves y contraseñas no se incluyen en esta documentación ni en Git.
 - En desarrollo se utilizan User Secrets, identificador `gamexid-local-development`.
-- La carpeta local definitiva del backend es `Gamexid-Back`; se retiró la copia duplicada `back`.
+- El código de servidor se encuentra en `backend` y la aplicación Angular en `frontend`.
 
 ## Recorrido
 

@@ -1,4 +1,3 @@
-using System.Security.Claims;
 using Gamexid.Api.PcBuilder;
 using Gamexid.Models;
 using Gamexid.Services;
@@ -31,12 +30,11 @@ public class PcBuilderController(PcBuilderService builder, GamexidDbContext db, 
 
     private async Task<IActionResult> Run<T>(int? branchId, Func<int, Branch, GamingCityBranch, Task<T>> action, CancellationToken ct)
     {
-        if (!int.TryParse(User.FindFirstValue(ClaimTypes.NameIdentifier), out var id)) return Unauthorized();
-        var user = await db.Users.AsNoTracking().SingleOrDefaultAsync(u => u.Id == id && u.IsActive, ct);
+        var user = await User.ActiveUserAsync(db, ct);
         if (user == null) return Unauthorized();
         var selected = branchId ?? user.BranchId;
         if (selected is null or <= 0) return BadRequest(new { mensaje = "Seleccioná una sucursal de Gamexid." });
-        if (user.Role != UserRole.Administrator && user.BranchId != selected) return Forbid();
+        if (!user.CanAccessBranch(selected.Value)) return Forbid();
         var branch = await db.Branches.AsNoTracking().SingleOrDefaultAsync(b => b.Id == selected && b.IsActive, ct);
         if (branch == null) return BadRequest(new { mensaje = "Seleccioná una sucursal activa de Gamexid." });
         try { return Ok(await action(user.Id, branch, catalog.ForGamexidBranch(branch.Code))); }

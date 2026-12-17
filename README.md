@@ -1,5 +1,20 @@
 # Gamexid Backend
 
+## Versión del 17 de diciembre
+
+Revisá la [guía de operación](https://github.com/juanmanuel2406/Gamexid/blob/main/docs/Operacion.md) para configurar usuarios internos, migración, pruebas y vuelta atrás. El administrador crea las cuentas y asigna sus permisos en Mi cuenta. El acceso requiere usuario y contraseña, sin registro público.
+
+```mermaid
+flowchart LR
+  Web[Angular 20] --> Proxy[Nginx]
+  Proxy --> API[Gamexid.Api]
+  API --> DB[(MySQL)]
+  API --> GC[Gaming City]
+  API --> AI[Gemini]
+```
+
+Desde backend ejecutá `dotnet restore Gamexid.sln` y `dotnet test Gamexid.sln -c Release`.
+
 Solución: `Gamexid.sln`. Proyecto de inicio en Visual Studio: **Gamexid.Api**.
 
 ## Ejecutar localmente
@@ -9,7 +24,7 @@ dotnet run --project Gamexid.Api
 ```
 
 La API escucha en `http://localhost:5000`. Angular se inicia desde la carpeta
-`Gamexid-Front` con `npm start`; su proxy envía `/api` al backend.
+`../frontend` con `npm start`; su proxy envía `/api` al backend.
 
 La conexión de Aiven está en los secretos locales de .NET, identificador
 `gamexid-local-development`, fuera de los repositorios. El certificado CA tiene
@@ -70,8 +85,10 @@ persisten en MySQL. El catálogo del portal es externo y no equivale al inventar
 registrado en Gamexid. Los paneles de auditoría presentan información de las
 operaciones disponibles; no son una copia de respaldo de la base.
 
-Login/logout conservan el servicio `gamexid-access` en `127.0.0.1:5098`;
-`/api/access/me` y las operaciones se atienden desde `Gamexid.Api`.
+El acceso de esta versión lo resuelve Gamexid.Api en el puerto 5099 en el servidor.
+El servicio anterior se retira al completar la transición de usuarios. Revisar la
+[guía de acceso y despliegue](https://github.com/juanmanuel2406/Gamexid/blob/main/docs/Operacion.md) antes de migrar una base.
+
 Ver [alojamiento](docs/alojamiento.md) y [contrato de armado por sucursal](docs/armado-sucursales.md).
 
 ## Catálogo Gaming City
@@ -82,9 +99,7 @@ desarrollo y en un archivo privado del servicio para producción. Nunca ponerlo 
 Git, Angular, argumentos de URL del navegador ni documentación.
 
 - `GET /api/access/gc/status`: configuración presente, sin afirmar conexión.
-- `GET /api/access/gc/products?search=...`: búsqueda de 3 a 80 caracteres.
-- `GET /api/access/gc/products/{id}`: detalle de la sucursal del portal indicada mediante `branchId`.
-- Requieren sesión y limitación de consultas. Solo lectura; no sincronizan inventario.
+- `GET /api/catalog/products?branchId=...&search=...` requiere sesión y aplica permisos de sede. Solo lectura.
 - El proveedor devuelve `estado` y `resultados`; `solicitud` contiene la credencial
   y se descarta. Solo se publican ID, nombre, código, código de proveedor, SKU,
   precio final y stock. No se publican costos ni otros campos del proveedor.
@@ -93,11 +108,10 @@ Git, Angular, argumentos de URL del navegador ni documentación.
 - `dotnet run --project Gamexid.Api -- --check-gc` comprueba catálogo y detalle
   reales usando la configuración privada, sin mostrar secretos ni modificar datos.
 
-El frontend actual requiere Gamexid.Api y su conexión MySQL; Gamexid.Access aislado
-no implementa los endpoints de inventario. Al publicar, verificar todas las rutas
+El frontend requiere Gamexid.Api y su conexión MySQL. Al publicar, verificar todas las rutas
 `/api/`, HTTPS, sesión y configuración privada antes de cambiar el frontend.
 
-## Publicación del 12 de octubre de 2026
+## Antecedente histórico del 12 de octubre de 2026
 
 Producción: https://gamexid.goodlycomunicacion.com.
 

@@ -10,7 +10,7 @@ using Microsoft.EntityFrameworkCore;
 namespace Gamexid.Api.AI;
 
 public class GeminiGamexidAiService(HttpClient http, IConfiguration config, GamexidDbContext db,
-    GamingCityApi catalog, ProductPageReader pages, ProductWebResearch? research = null, PcBuilderService? builder = null) : IGamexidAiService
+    GamingCityApi catalog, ProductPageReader pages, ProductWebResearch? research = null, PcBuilderService? builder = null, GeminiUsage? usage = null) : IGamexidAiService
 {
     private static readonly SemaphoreSlim Capacity = new(3);
     public bool IsConfigured => config.GetValue<bool>("Gemini:Enabled") &&
@@ -322,6 +322,7 @@ public class GeminiGamexidAiService(HttpClient http, IConfiguration config, Game
             ["toolConfig"] = new JsonObject { ["functionCallingConfig"] = new JsonObject { ["mode"] = mode } },
             ["generationConfig"] = GeminiGeneration.Create(config, model, 3500)
         };
+        // La respuesta final necesita un esquema distinto de las llamadas a herramientas.
         if (mode != "ANY")
         {
             payload["generationConfig"]!["responseMimeType"] = "application/json";
@@ -345,6 +346,7 @@ public class GeminiGamexidAiService(HttpClient http, IConfiguration config, Game
             buffer.Write(bytes, 0, count);
         }
         var json = JsonNode.Parse(buffer.ToArray());
+        usage?.Record(model, json?["usageMetadata"]);
         var candidate = json?["candidates"]?[0];
         if (candidate?["finishReason"]?.GetValue<string>() is "MAX_TOKENS" or "SAFETY") throw new InvalidDataException("Incomplete answer");
         return candidate?["content"]?.AsObject() ?? throw new InvalidDataException("No answer");

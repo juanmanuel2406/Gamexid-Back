@@ -5,9 +5,10 @@ Wants=network-online.target
 [Service]
 User=gamexid-access
 Group=gamexid-access
-WorkingDirectory=/opt/gamexid/releases/20261012/api
-ExecStart=/opt/gamexid/releases/20261012/api/Gamexid.Api --urls http://127.0.0.1:5099
+WorkingDirectory=/opt/gamexid/current/api
+ExecStart=/opt/gamexid/current/api/Gamexid.Api --urls http://127.0.0.1:5099
 Environment=ASPNETCORE_ENVIRONMENT=Production
+EnvironmentFile=/etc/gamexid/api.env
 Restart=on-failure
 RestartSec=3
 NoNewPrivileges=true

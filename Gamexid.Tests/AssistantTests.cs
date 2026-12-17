@@ -137,7 +137,7 @@ public class AssistantTests
     public async Task ControllerRejectsAnotherBranchBeforeCallingModel()
     {
         using var h = new Harness();
-        h.Db.Users.Add(new User { Id = 7, FullName = "Prueba", Email = "test@example.com", PasswordHash = "unused", BranchId = 2, Role = UserRole.Operator });
+        h.Db.Users.Add(new User { Id = 7, FullName = "Prueba", Username = "test@example.com", PasswordHash = "unused", BranchId = 2, Role = UserRole.Operator });
         await h.Db.SaveChangesAsync();
         var controller = new ChatController(h.Db, h.Service) { ControllerContext = new ControllerContext {
             HttpContext = new DefaultHttpContext { User = new ClaimsPrincipal(new ClaimsIdentity([new Claim(ClaimTypes.NameIdentifier, "7")], "test")) }

@@ -13,11 +13,15 @@ public class GamexidDbContext(DbContextOptions<GamexidDbContext> options) : DbCo
     public DbSet<User> Users => Set<User>();
     public DbSet<Order> Orders => Set<Order>();
     public DbSet<OrderItem> OrderItems => Set<OrderItem>();
-    public DbSet<SerialNumber> SerialNumbers => Set<SerialNumber>();
+    public DbSet<LoginEvent> LoginEvents => Set<LoginEvent>();
 
     protected override void OnModelCreating(ModelBuilder model)
     {
         base.OnModelCreating(model);
+        model.Entity<User>().HasIndex(x => x.Challenge).IsUnique();
+        model.Entity<Product>().HasIndex(x => x.Name);
+        model.Entity<SerializedUnit>().HasIndex(x => new { x.CurrentBranchId, x.Status, x.ProductId });
+        model.Entity<SerializedUnit>().HasOne<Branch>().WithMany().HasForeignKey(x => x.InTransitTo).OnDelete(DeleteBehavior.Restrict);
         model.Entity<Order>().Property(x => x.Version).IsConcurrencyToken();
         model.Entity<Order>().HasIndex(x => new { x.BranchId, x.Created });
         model.Entity<Order>().HasIndex(x => new { x.BranchId, x.Reference }).IsUnique();
@@ -29,14 +33,11 @@ public class GamexidDbContext(DbContextOptions<GamexidDbContext> options) : DbCo
         model.Entity<OrderItem>().Property(x => x.UnitPrice).HasPrecision(18, 2);
         model.Entity<OrderItem>().Property(x => x.Total).HasPrecision(18, 2);
         model.Entity<OrderItem>().HasMany(x => x.Serials).WithOne().HasForeignKey(x => x.OrderItemId).OnDelete(DeleteBehavior.Restrict);
-        model.Entity<SerialNumber>().HasIndex(x => x.Serial).IsUnique();
-        model.Entity<SerialNumber>().HasIndex(x => x.SerializedUnitId).IsUnique();
-        model.Entity<SerialNumber>().HasOne<SerializedUnit>().WithMany().HasForeignKey(x => x.SerializedUnitId).OnDelete(DeleteBehavior.Restrict);
         model.Entity<Branch>().HasIndex(x => x.Code).IsUnique();
         model.Entity<Product>().HasIndex(x => x.Sku).IsUnique();
         model.Entity<Product>().HasIndex(x => x.Ean).IsUnique();
         model.Entity<SerializedUnit>().HasIndex(x => x.SerialNumber).IsUnique();
-        model.Entity<User>().HasIndex(x => x.Email).IsUnique();
+        model.Entity<User>().HasIndex(x => x.Username).IsUnique();
         model.Entity<SerializedUnit>().HasOne<Product>().WithMany().HasForeignKey(x => x.ProductId).OnDelete(DeleteBehavior.Restrict);
         model.Entity<SerializedUnit>().HasOne<Branch>().WithMany().HasForeignKey(x => x.CurrentBranchId).OnDelete(DeleteBehavior.Restrict);
         model.Entity<InventoryMovement>().HasMany(x => x.Items).WithOne().HasForeignKey(x => x.InventoryMovementId).OnDelete(DeleteBehavior.Cascade);
