@@ -13,7 +13,7 @@ flowchart LR
   API --> AI[Gemini]
 ```
 
-Desde backend ejecutá `dotnet restore Gamexid.sln` y `dotnet test Gamexid.sln -c Release`.
+Desde backend ejecutá `dotnet restore Gamexid.sln` y `dotnet build Gamexid.sln -c Release`.
 
 Solución: `Gamexid.sln`. Proyecto de inicio en Visual Studio: **Gamexid.Api**.
 
@@ -129,8 +129,7 @@ Producción: https://gamexid.goodlycomunicacion.com.
 - No se hicieron migraciones ni escrituras de inventario; la comprobación autenticada
   fue de solo lectura con una sesión temporal. Se conservó el dominio antiguo retirado.
 
-Los archivos deploy/gamexid-api.service y deploy/nginx-gamexid-api.conf reflejan
-esta instalación. Revisar las rutas de versión antes de reutilizarlos en otra máquina.
+El archivo deploy/gamexid-api.service define el servicio de la API. Nginx se configura por separado en el VPS.
 
 ## Asistente de tecnología
 
@@ -171,5 +170,4 @@ Verificación:
 
 ```powershell
 dotnet build Gamexid.sln -c Release
-dotnet test Gamexid.Tests/Gamexid.Tests.csproj -c Release
 ```
